@@ -44,23 +44,32 @@ export async function analyzeYouTubeUrl(parsedUrl: URL): Promise<MediaItem | nul
   const videoId = extractYouTubeVideoId(parsedUrl);
   const canonicalUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : parsedUrl.toString();
 
-  const oembedRes = await safeFetch(
-    `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(canonicalUrl)}`,
-    {},
-    8000
-  );
-  if (!oembedRes.ok) return null;
+  let data: YouTubeOEmbed = {};
+  try {
+    const oembedRes = await safeFetch(
+      `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(canonicalUrl)}`,
+      {},
+      8000
+    );
+    if (oembedRes.ok) {
+      data = (await oembedRes.json()) as YouTubeOEmbed;
+    }
+  } catch {
+    // Gracefully fallback to videoId thumbnail and title if oEmbed fails or is restricted
+  }
 
-  const data = (await oembedRes.json()) as YouTubeOEmbed;
+  if (!videoId && !canonicalUrl) return null;
 
   return {
     id: `yt-${videoId ?? 'link'}`,
     provider: 'youtube',
     providerLabel: 'YouTube',
     type: 'video',
-    title: sanitizeText(data.title || 'Vídeo do YouTube', 160),
+    title: sanitizeText(data.title || (videoId ? `Vídeo YouTube (${videoId})` : 'Vídeo do YouTube'), 160),
     artist: sanitizeText(data.author_name || 'Canal YouTube', 120),
-    thumbnailUrl: safeExternalUrl(data.thumbnail_url),
+    thumbnailUrl: safeExternalUrl(
+      data.thumbnail_url || (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined)
+    ),
     sourceUrl: canonicalUrl,
     licenseName: 'Termos de Serviço do YouTube (Somente Descoberta)',
     embedUrl: videoId ? `https://www.youtube-nocookie.com/embed/${videoId}` : undefined,

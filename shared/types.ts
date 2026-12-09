@@ -147,7 +147,7 @@ export interface ActiveDownload {
   fileName: string;
   url: string;
   sourceUrl: string;
-  status: 'verifying' | 'downloading' | 'direct_opened' | 'completed' | 'error';
+  status: 'verifying' | 'downloading' | 'needs_external_open' | 'external_opened' | 'direct_opened' | 'completed' | 'error';
   progressPercent?: number;
   loadedBytes?: number;
   totalBytes?: number;

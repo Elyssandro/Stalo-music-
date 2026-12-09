@@ -33,12 +33,37 @@ export async function verifyAuthorizedDownload(params: {
   }
 
   try {
-    // Follow up to 3 redirects manually, checking SSRF and host rules on each hop
     let currentUrl = validated.url.toString();
     let finalRes: Response | null = null;
 
     for (let hop = 0; hop < 4; hop += 1) {
-      const res = await safeFetch(currentUrl, { method: 'HEAD', redirect: 'manual' }, 8000);
+      let res = await safeFetch(currentUrl, { method: 'HEAD', redirect: 'manual' }, 8000);
+
+      // If provider rejects HEAD with 405 Method Not Allowed or 501 Not Implemented, fallback to GET Range: bytes=0-0
+      if (res.status === 405 || res.status === 501) {
+        try {
+          const getRes = await safeFetch(
+            currentUrl,
+            {
+              method: 'GET',
+              headers: { Range: 'bytes=0-0' },
+              redirect: 'manual',
+            },
+            8000
+          );
+          if (getRes.body) {
+            try {
+              await getRes.body.cancel();
+            } catch {
+              // ignore
+            }
+          }
+          res = getRes;
+        } catch {
+          // keep original HEAD response or handle error
+        }
+      }
+
       if (res.status >= 300 && res.status < 400) {
         const location = res.headers.get('location');
         if (!location) {
@@ -50,11 +75,11 @@ export async function verifyAuthorizedDownload(params: {
         }
         const nextUrl = new URL(location, currentUrl).toString();
         const nextCheck = await validatePublicHttpUrl(nextUrl);
-        if (!nextCheck.ok || !nextCheck.url) {
+        if (!nextCheck.ok || !nextCheck.url || !isAllowlistedMediaHost(nextCheck.url.hostname)) {
           return {
             available: false,
             fileName: fallbackName,
-            error: 'Redirecionamento bloqueado por política de segurança.',
+            error: 'Redirecionamento bloqueado por política de segurança ou domínio não autorizado.',
           };
         }
         currentUrl = nextCheck.url.toString();
@@ -72,7 +97,7 @@ export async function verifyAuthorizedDownload(params: {
       };
     }
 
-    if (!finalRes.ok) {
+    if (!finalRes.ok && finalRes.status !== 206) {
       return {
         available: false,
         fileName: fallbackName,
@@ -93,11 +118,26 @@ export async function verifyAuthorizedDownload(params: {
       };
     }
 
+    let contentLength: number | undefined;
     const lengthHeader = finalRes.headers.get('content-length');
-    const contentLength = lengthHeader && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : undefined;
-    const acceptRanges = (finalRes.headers.get('accept-ranges') || '').toLowerCase() === 'bytes';
+    if (lengthHeader && /^\d+$/.test(lengthHeader)) {
+      contentLength = Number(lengthHeader);
+    }
 
-    // Prefer original filename from Content-Disposition if safe, otherwise sanitized fallback
+    const contentRange = finalRes.headers.get('content-range');
+    if (contentRange) {
+      const match = contentRange.match(/\/(\d+|\*)/);
+      if (match && match[1] && match[1] !== '*') {
+        const total = Number(match[1]);
+        if (!Number.isNaN(total) && total > 0) {
+          contentLength = total;
+        }
+      }
+    }
+
+    const acceptRanges =
+      (finalRes.headers.get('accept-ranges') || '').toLowerCase() === 'bytes' || finalRes.status === 206;
+
     let resolvedFileName = fallbackName;
     const disposition = finalRes.headers.get('content-disposition');
     const filenameMatch = disposition?.match(/filename\*?=(?:UTF-8''|")?([^";\r\n]+)/i);

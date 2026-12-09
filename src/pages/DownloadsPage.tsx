@@ -28,6 +28,7 @@ interface DownloadsPageProps {
   onDownloadFormat: (item: MediaItem, format: MediaFormat) => void;
   onAddToPlaylist: (item: MediaItem) => void;
   onRetryDownload: (download: ActiveDownload) => void;
+  onOpenExternalSource: (download: ActiveDownload) => void;
 }
 
 export function DownloadsPage({
@@ -37,6 +38,7 @@ export function DownloadsPage({
   onDownloadFormat,
   onAddToPlaylist,
   onRetryDownload,
+  onOpenExternalSource,
 }: DownloadsPageProps) {
   const [urlInput, setUrlInput] = useState(initialLinkUrl);
   const [analyzing, setAnalyzing] = useState(false);
@@ -319,13 +321,26 @@ export function DownloadsPage({
                     <span className="font-mono text-xs text-slate-400 tabular-nums">
                       {formatDatePtBr(dl.startedAt)}
                     </span>
-                    {dl.status === 'completed' || dl.status === 'direct_opened' ? (
+                    {dl.status === 'completed' || dl.status === 'external_opened' || dl.status === 'direct_opened' ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400">
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>
-                          {dl.status === 'completed' ? 'Concluído' : 'Iniciado no navegador'}
+                          {dl.status === 'completed'
+                            ? 'Arquivo entregue ao navegador'
+                            : dl.status === 'external_opened'
+                              ? 'Arquivo aberto na fonte'
+                              : 'Iniciado no navegador'}
                         </span>
                       </span>
+                    ) : dl.status === 'needs_external_open' ? (
+                      <button
+                        type="button"
+                        onClick={() => onOpenExternalSource(dl)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-blue-500"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Abrir arquivo na fonte oficial</span>
+                      </button>
                     ) : dl.status === 'error' ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-rose-400">
                         <AlertCircle className="h-3.5 w-3.5" />
@@ -334,9 +349,7 @@ export function DownloadsPage({
                     ) : (
                       <span className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-400">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        <span>
-                          {dl.status === 'verifying' ? 'Verificando' : 'Baixando'}
-                        </span>
+                        <span>{dl.status === 'verifying' ? 'Verifying' : 'Baixando'}</span>
                       </span>
                     )}
                   </div>

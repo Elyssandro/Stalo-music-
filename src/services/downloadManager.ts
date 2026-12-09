@@ -1,4 +1,10 @@
-import type { ActiveDownload, DownloadHistoryEntry, MediaFormat, MediaType, ProviderId } from '../../shared/types.ts';
+import type {
+  ActiveDownload,
+  DownloadHistoryEntry,
+  MediaFormat,
+  MediaType,
+  ProviderId,
+} from '../../shared/types.ts';
 import { verifyDownloadUrl } from './api.ts';
 
 const MAX_IN_MEMORY_BLOB_BYTES = 120 * 1024 * 1024; // 120 MB safety threshold for Blob progress download
@@ -16,7 +22,7 @@ export interface StartDownloadInput {
 
 export interface DownloadCallbacks {
   onUpdate: (download: ActiveDownload) => void;
-  onCompleteHistory: (entry: DownloadHistoryEntry) => void;
+  onCompleteHistory?: (entry: DownloadHistoryEntry) => void;
 }
 
 function triggerBrowserAnchorDownload(href: string, fileName: string, openInNewTab = false): void {
@@ -91,32 +97,17 @@ export async function executeAuthorizedDownload(
     return;
   }
 
-  // For very large files (>120MB), trigger direct browser download immediately so browser memory stays safe
+  // If verifiedSize exceeds 120MB, require explicit external open button instead of auto popup
   if (verifiedSize && verifiedSize > MAX_IN_MEMORY_BLOB_BYTES) {
-    triggerBrowserAnchorDownload(verifiedUrl, verifiedFileName, true);
     callbacks.onUpdate({
       ...current,
-      status: 'direct_opened',
-      message: 'Arquivo grande encaminhado para download direto oficial pelo navegador.',
-    });
-    callbacks.onCompleteHistory({
-      id,
-      title: input.title,
-      artist: input.artist,
-      provider: input.provider,
-      providerLabel: input.providerLabel,
-      type: input.type,
-      formatLabel: input.format.label,
-      fileName: verifiedFileName,
-      sizeBytes: verifiedSize,
-      licenseName: input.licenseName,
-      sourceUrl: input.sourceUrl,
-      downloadedAt: new Date().toISOString(),
+      status: 'needs_external_open',
+      message: 'Arquivo grande (>120MB). Toque em "Abrir arquivo na fonte oficial".',
     });
     return;
   }
 
-  // Attempt direct CORS stream fetch for real byte-by-byte progress feedback
+  // Attempt direct CORS stream fetch for real byte-by-byte progress
   try {
     callbacks.onUpdate({
       ...current,
@@ -146,8 +137,14 @@ export async function executeAuthorizedDownload(
         const { done, value } = await reader.read();
         if (done) break;
         if (value) {
-          chunks.push(value);
           loaded += value.byteLength;
+          if (loaded > MAX_IN_MEMORY_BLOB_BYTES) {
+            try {
+              await reader.cancel();
+            } catch {}
+            throw new Error('LARGE_FILE_FALLBACK');
+          }
+          chunks.push(value);
 
           const now = Date.now();
           if (now - lastReportTime > 120) {
@@ -182,46 +179,45 @@ export async function executeAuthorizedDownload(
         loadedBytes: loaded,
         totalBytes: loaded,
         progressPercent: 100,
-        message: 'Download concluído com sucesso.',
+        message: 'Arquivo entregue ao navegador.',
       });
 
-      callbacks.onCompleteHistory({
-        id,
-        title: input.title,
-        artist: input.artist,
-        provider: input.provider,
-        providerLabel: input.providerLabel,
-        type: input.type,
-        formatLabel: input.format.label,
-        fileName: verifiedFileName,
-        sizeBytes: loaded || verifiedSize,
-        licenseName: input.licenseName,
-        sourceUrl: input.sourceUrl,
-        downloadedAt: new Date().toISOString(),
-      });
+      if (callbacks.onCompleteHistory) {
+        callbacks.onCompleteHistory({
+          id,
+          title: input.title,
+          artist: input.artist,
+          provider: input.provider,
+          providerLabel: input.providerLabel,
+          type: input.type,
+          formatLabel: input.format.label,
+          fileName: verifiedFileName,
+          sizeBytes: loaded || verifiedSize,
+          licenseName: input.licenseName,
+          sourceUrl: input.sourceUrl,
+          downloadedAt: new Date().toISOString(),
+        });
+      }
       return;
     }
   } catch {
-    // CORS restricted on provider CDN or large file: use clean official direct browser download
-    triggerBrowserAnchorDownload(verifiedUrl, verifiedFileName, true);
+    // CORS restricted or large file threshold hit: prompt explicit external open button
     callbacks.onUpdate({
       ...current,
-      status: 'direct_opened',
-      message: 'Download direto iniciado pelo navegador na fonte oficial autorizada.',
-    });
-    callbacks.onCompleteHistory({
-      id,
-      title: input.title,
-      artist: input.artist,
-      provider: input.provider,
-      providerLabel: input.providerLabel,
-      type: input.type,
-      formatLabel: input.format.label,
-      fileName: verifiedFileName,
-      sizeBytes: verifiedSize,
-      licenseName: input.licenseName,
-      sourceUrl: input.sourceUrl,
-      downloadedAt: new Date().toISOString(),
+      status: 'needs_external_open',
+      message: 'CORS bloqueado pela fonte ou arquivo grande. Toque em "Abrir arquivo na fonte oficial".',
     });
   }
+}
+
+export function openExternalSourceDownload(
+  download: ActiveDownload,
+  callbacks: { onUpdate: (download: ActiveDownload) => void }
+): void {
+  triggerBrowserAnchorDownload(download.url, download.fileName, true);
+  callbacks.onUpdate({
+    ...download,
+    status: 'external_opened',
+    message: 'Arquivo aberto na fonte',
+  });
 }

@@ -96,7 +96,6 @@ export async function fetchInternetArchiveAudioItem(identifier: string): Promise
   const artist = sanitizeText(firstString(meta.creator) || 'Internet Archive', 120);
   const description = sanitizeText(firstString(meta.description), 260);
 
-  // Extract real audio files, keeping up to 1 best match per real extension (max 4 formats)
   const formatsByExt = new Map<string, { format: MediaFormat; priority: number; duration?: number }>();
 
   for (const file of files) {
@@ -105,7 +104,6 @@ export async function fetchInternetArchiveAudioItem(identifier: string): Promise
     const matchedKey = Object.keys(AUDIO_EXTENSIONS).find((ext) => lowerName.endsWith(ext));
     if (!matchedKey) continue;
 
-    // Skip tiny sample/64kb preview variants if we already have a full file of the same extension
     if (lowerName.includes('_64kb.mp3') && formatsByExt.has('.mp3')) continue;
 
     const spec = AUDIO_EXTENSIONS[matchedKey];
@@ -144,7 +142,6 @@ export async function fetchInternetArchiveAudioItem(identifier: string): Promise
   const formats = sortedEntries.map((entry) => entry.format);
   const durationSeconds = sortedEntries.find((entry) => entry.duration)?.duration;
 
-  // Prefer MP3 or OGG for browser HTML5 audio preview
   const previewFormat =
     formats.find((f) => f.extension === 'mp3') ||
     formats.find((f) => f.extension === 'ogg') ||
@@ -183,8 +180,9 @@ export async function searchInternetArchiveAudio(
 ): Promise<{ items: MediaItem[]; notice: ProviderNotice }> {
   try {
     const cleanQuery = query.trim().replace(/[()"`\\]/g, ' ').slice(0, 120);
+    // Prioritize title and creator matches for higher search relevance (e.g. "jazz")
     const luceneQuery = cleanQuery
-      ? `(${cleanQuery}) AND mediatype:(audio) AND format:("VBR MP3" OR "MP3" OR "Ogg Vorbis")`
+      ? `(title:(${cleanQuery}) OR creator:(${cleanQuery}) OR description:(${cleanQuery})) AND mediatype:(audio) AND format:("VBR MP3" OR "MP3" OR "Ogg Vorbis")`
       : `mediatype:(audio) AND collection:(netlabels OR audio_music OR opensource_audio) AND format:("VBR MP3" OR "MP3")`;
 
     const params = new URLSearchParams({

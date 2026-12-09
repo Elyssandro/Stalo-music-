@@ -97,7 +97,6 @@ export async function fetchInternetArchiveVideoItem(identifier: string): Promise
     const matchedKey = Object.keys(VIDEO_EXTENSIONS).find((ext) => lowerName.endsWith(ext));
     if (!matchedKey) continue;
 
-    // Exclude tiny animated gif/thumbnail preview artifacts
     if (lowerName.includes('.thumbs/')) continue;
 
     const spec = VIDEO_EXTENSIONS[matchedKey];
@@ -142,7 +141,6 @@ export async function fetchInternetArchiveVideoItem(identifier: string): Promise
   const formats = sortedEntries.map((entry) => entry.format);
   const durationSeconds = sortedEntries.find((entry) => entry.duration)?.duration;
 
-  // Prefer MP4 for HTML5 video preview
   const previewFormat =
     formats.find((f) => f.extension === 'mp4') ||
     formats.find((f) => f.extension === 'webm') ||
@@ -180,8 +178,9 @@ export async function searchInternetArchiveVideo(
 ): Promise<{ items: MediaItem[]; notice: ProviderNotice }> {
   try {
     const cleanQuery = query.trim().replace(/[()"`\\]/g, ' ').slice(0, 120);
+    // Prioritize title and creator matches for higher search relevance
     const luceneQuery = cleanQuery
-      ? `(${cleanQuery}) AND mediatype:(movies) AND format:("MPEG4" OR "h.264")`
+      ? `(title:(${cleanQuery}) OR creator:(${cleanQuery}) OR description:(${cleanQuery})) AND mediatype:(movies) AND format:("MPEG4" OR "h.264")`
       : `mediatype:(movies) AND collection:(opensource_movies OR prelinger OR stock_footage) AND format:("MPEG4" OR "h.264")`;
 
     const params = new URLSearchParams({

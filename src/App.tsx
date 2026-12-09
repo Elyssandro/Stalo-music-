@@ -22,7 +22,7 @@ import { PlaylistsPage } from './pages/PlaylistsPage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { SettingsPage } from './pages/SettingsPage.tsx';
 import { fetchProviders } from './services/api.ts';
-import { executeAuthorizedDownload } from './services/downloadManager.ts';
+import { executeAuthorizedDownload, openExternalSourceDownload } from './services/downloadManager.ts';
 import {
   addDownloadHistory,
   addSearchHistory,
@@ -169,6 +169,17 @@ export default function App() {
     }
   }, [currentQueueIndex, playQueue]);
 
+  const handleOpenExternalSource = useCallback((dl: ActiveDownload) => {
+    openExternalSourceDownload(dl, {
+      onUpdate: (updated) => {
+        setActiveDownloads((prev) =>
+          prev.map((entry) => (entry.id === updated.id ? updated : entry))
+        );
+      },
+    });
+    showToast('Arquivo aberto na fonte');
+  }, [showToast]);
+
   const handleDownloadFormat = useCallback(
     (item: MediaItem, format: MediaFormat) => {
       showToast(`Verificando arquivo oficial: ${format.fileName}`);
@@ -194,7 +205,9 @@ export default function App() {
             if (dl.status === 'error') {
               showToast(dl.message || 'Não foi possível concluir o download.');
             } else if (dl.status === 'completed') {
-              showToast(`Download concluído: ${dl.fileName}`);
+              showToast('Arquivo entregue ao navegador.');
+            } else if (dl.status === 'needs_external_open') {
+              showToast('CORS bloqueado ou arquivo grande. Toque em "Abrir arquivo na fonte oficial".');
             }
           },
           onCompleteHistory: (entry) => {
@@ -460,6 +473,7 @@ export default function App() {
                   onDownloadFormat={handleDownloadFormat}
                   onAddToPlaylist={setPlaylistModalItem}
                   onRetryDownload={handleRetryDownload}
+                  onOpenExternalSource={handleOpenExternalSource}
                 />
               )}
 
